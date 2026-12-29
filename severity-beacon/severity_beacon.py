@@ -38,6 +38,7 @@ try:
         filter_entities,
         get_mute_snapshot,
         get_runtime_status,
+        is_allowed_notify_service,
         lights_commands_held,
         load_mute_state,
         maybe_notify,
@@ -46,6 +47,7 @@ try:
         play_severity_audio,
         poll_button_groups,
         registry_lights,
+        sanitize_entity_domains,
         set_audio_suppressed,
         set_lights_rgb,
         set_lights_suppressed,
@@ -70,6 +72,7 @@ except ImportError:  # when installed as /usr/bin/severity_beacon.py
         filter_entities,
         get_mute_snapshot,
         get_runtime_status,
+        is_allowed_notify_service,
         lights_commands_held,
         load_mute_state,
         maybe_notify,
@@ -78,6 +81,7 @@ except ImportError:  # when installed as /usr/bin/severity_beacon.py
         play_severity_audio,
         poll_button_groups,
         registry_lights,
+        sanitize_entity_domains,
         set_audio_suppressed,
         set_lights_rgb,
         set_lights_suppressed,
@@ -105,6 +109,9 @@ SUPERVISOR_API = os.environ.get("SUPERVISOR_API_BASE", "http://supervisor").rstr
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN") or os.environ.get("HASSIO_TOKEN") or ""
 INGRESS_PORT = int(os.environ.get("INGRESS_PORT", "8099"))
 INGRESS_HOST = os.environ.get("INGRESS_HOST", "0.0.0.0")
+INGRESS_SUPERVISOR_PEER = "172.30.32.2"
+MAX_INGRESS_BODY = 256 * 1024
+INGRESS_LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 logging.basicConfig(
     level=logging.INFO,
@@ -607,6 +614,10 @@ def persist_options_via_supervisor(partial: dict[str, Any]) -> dict[str, Any]:
         merged[key] = val
 
     merged = options_for_supervisor(merged)
+    normalize_zabbix_api(str(merged.get("zabbix_url") or ""))
+    notify_service = str(merged.get("notify_service") or "").strip()
+    if notify_service and not is_allowed_notify_service(notify_service):
+        raise ValueError("notify_service must be a notify.* service")
 
     try:
         result = http_json(
@@ -1242,8 +1253,29 @@ def set_light_rgb(entity_id: str | list[str], rgb: list[int], brightness: int) -
     set_lights_rgb(HA_API, SUPERVISOR_TOKEN, entities, rgb, brightness)
 
 
+def normalize_peer_ip(host: str) -> str:
+    text = str(host or "").strip().lower()
+    if text.startswith("::ffff:"):
+        return text[7:]
+    return text
+
+
+def ingress_peer_allowed(host: str) -> bool:
+    """Ingress must only accept Supervisor (and loopback for local checks)."""
+    peer = normalize_peer_ip(host)
+    if peer in INGRESS_LOOPBACK_PEERS or peer == INGRESS_SUPERVISOR_PEER:
+        return True
+    extra = os.environ.get("SEVERITY_BEACON_INGRESS_PEERS", "")
+    allowed = {normalize_peer_ip(part) for part in extra.split(",") if part.strip()}
+    return peer in allowed
+
+
 def normalize_zabbix_api(url: str) -> str:
-    base = url.rstrip("/")
+    raw = str(url or "").strip()
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("zabbix_url must be an http or https URL with a host")
+    base = raw.rstrip("/")
     if base.endswith("/api_jsonrpc.php"):
         return base
     return f"{base}/api_jsonrpc.php"
@@ -2102,16 +2134,32 @@ MIME = {
 
 
 class IngressHandler(BaseHTTPRequestHandler):
-    server_version = "SeverityBeacon/0.8.2"
+    server_version = "SeverityBeacon/0.8.3"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         log.debug("ingress %s - %s", self.address_string(), fmt % args)
+
+    def _peer_allowed(self) -> bool:
+        host = self.client_address[0] if self.client_address else ""
+        if ingress_peer_allowed(str(host)):
+            return True
+        log.warning("ingress rejected peer %s", host)
+        return False
+
+    def _reject_peer(self) -> None:
+        self._send(403, b"forbidden", "text/plain")
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; "
+            "script-src 'self'; object-src 'none'; base-uri 'self'",
+        )
         self.end_headers()
         self.wfile.write(body)
 
@@ -2120,7 +2168,12 @@ class IngressHandler(BaseHTTPRequestHandler):
         self._send(code, raw, "application/json; charset=utf-8")
 
     def _read_json(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length") or "0")
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError as exc:
+            raise ValueError("invalid Content-Length") from exc
+        if length < 0 or length > MAX_INGRESS_BODY:
+            raise ValueError("request body too large")
         raw = self.rfile.read(length) if length else b"{}"
         data = json.loads(raw.decode("utf-8") or "{}")
         if not isinstance(data, dict):
@@ -2128,6 +2181,9 @@ class IngressHandler(BaseHTTPRequestHandler):
         return data
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._peer_allowed():
+            self._reject_peer()
+            return
         path = urlparse(self.path).path
         if path in ("/api/options", "api/options"):
             opts = get_options_cache()
@@ -2153,14 +2209,23 @@ class IngressHandler(BaseHTTPRequestHandler):
                 domain_list = []
                 for d in domains:
                     domain_list.extend([x.strip() for x in d.split(",") if x.strip()])
+                domain_list = sanitize_entity_domains(domain_list)
                 if not domain_list:
-                    domain_list = ["light", "button", "input_button", "event", "media_player", "tts"]
+                    domain_list = [
+                        "light",
+                        "button",
+                        "input_button",
+                        "event",
+                        "binary_sensor",
+                        "media_player",
+                        "tts",
+                    ]
                 states = fetch_ha_states(HA_API, SUPERVISOR_TOKEN)
                 entities = filter_entities(states, domain_list)
                 self._json(200, {"ok": True, "entities": entities})
-            except Exception as exc:  # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 log.exception("ha entities failed")
-                self._json(500, {"ok": False, "error": str(exc)})
+                self._json(500, {"ok": False, "error": "request failed"})
             return
 
         rel = path.lstrip("/") or "index.html"
@@ -2181,6 +2246,9 @@ class IngressHandler(BaseHTTPRequestHandler):
         self._send(200, data, ctype)
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._peer_allowed():
+            self._reject_peer()
+            return
         path = urlparse(self.path).path.rstrip("/")
         test_prefix = None
         for prefix in ("/api/test/", "api/test/"):
@@ -2209,9 +2277,11 @@ class IngressHandler(BaseHTTPRequestHandler):
                         f"{queued['seconds']:.0f}s on the light, then back to live"
                     )
                 self._json(200, {"ok": True, "message": msg, **queued})
-            except Exception as exc:  # noqa: BLE001
-                log.exception("test queue failed")
+            except ValueError as exc:
                 self._json(400, {"ok": False, "error": str(exc)})
+            except Exception:  # noqa: BLE001
+                log.exception("test queue failed")
+                self._json(400, {"ok": False, "error": "request failed"})
             return
 
         if path in ("/api/mute", "api/mute"):
@@ -2220,8 +2290,9 @@ class IngressHandler(BaseHTTPRequestHandler):
                 colors = load_colors(opts)
                 snap = apply_full_mute(opts, int(opts.get("brightness") or 255), colors, enable=True)
                 self._json(200, {"ok": True, "mute": snap, "message": "Lights and audio suppressed."})
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
+            except Exception:  # noqa: BLE001
+                log.exception("mute failed")
+                self._json(400, {"ok": False, "error": "request failed"})
             return
 
         if path in ("/api/unmute", "api/unmute"):
@@ -2230,8 +2301,9 @@ class IngressHandler(BaseHTTPRequestHandler):
                 colors = load_colors(opts)
                 snap = apply_full_mute(opts, int(opts.get("brightness") or 255), colors, enable=False)
                 self._json(200, {"ok": True, "mute": snap, "message": full_mute_release_phrase(snap)})
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
+            except Exception:  # noqa: BLE001
+                log.exception("unmute failed")
+                self._json(400, {"ok": False, "error": "request failed"})
             return
 
         if path in ("/api/audio/toggle", "api/audio/toggle"):
@@ -2247,8 +2319,9 @@ class IngressHandler(BaseHTTPRequestHandler):
                         "message": "Audio suppressed." if held else "Audio enabled.",
                     },
                 )
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
+            except Exception:  # noqa: BLE001
+                log.exception("audio toggle failed")
+                self._json(400, {"ok": False, "error": "request failed"})
             return
 
         if path in ("/api/lights/toggle", "api/lights/toggle"):
@@ -2265,8 +2338,9 @@ class IngressHandler(BaseHTTPRequestHandler):
                         "message": "Lights suppressed." if held else "Lights enabled.",
                     },
                 )
-            except Exception as exc:  # noqa: BLE001
-                self._json(400, {"ok": False, "error": str(exc)})
+            except Exception:  # noqa: BLE001
+                log.exception("lights toggle failed")
+                self._json(400, {"ok": False, "error": "request failed"})
             return
 
         if path not in ("/api/options", "api/options"):
@@ -2292,9 +2366,11 @@ class IngressHandler(BaseHTTPRequestHandler):
                     "message": "Saved; poller reloads options each cycle",
                 },
             )
-        except Exception as exc:  # noqa: BLE001
-            log.exception("options save failed")
+        except ValueError as exc:
             self._json(400, {"ok": False, "error": str(exc)})
+        except Exception:  # noqa: BLE001
+            log.exception("options save failed")
+            self._json(400, {"ok": False, "error": "request failed"})
 
 
 def start_ingress_server() -> ThreadingHTTPServer:
@@ -2332,7 +2408,7 @@ def main() -> int:
 
     log.info(
         "Polling Zabbix every %ss → lights %s via %s "
-        "(multi-light, mute, audio, lights, base/recovery, Ingress 0.8.2)",
+        "(multi-light, mute, audio, lights, base/recovery, Ingress 0.8.3)",
         interval,
         lights,
         HA_API,

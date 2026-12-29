@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 import urllib.error
@@ -15,6 +16,18 @@ from typing import Any, Callable
 log = logging.getLogger("severity_beacon")
 
 MUTE_PATH = Path("/data/mute.json")
+ALLOWED_HA_ENTITY_DOMAINS = frozenset(
+    {
+        "light",
+        "button",
+        "input_button",
+        "event",
+        "binary_sensor",
+        "media_player",
+        "tts",
+    }
+)
+NOTIFY_SERVICE_RE = re.compile(r"^notify\.[a-z0-9_]+$")
 TIER_KEYS = (
     "none",
     "unclassified",
@@ -364,6 +377,20 @@ def fetch_entity_states(ha_api: str, token: str, entity_ids: list[str]) -> list[
     return out
 
 
+def sanitize_entity_domains(domains: list[str] | None) -> list[str]:
+    """Keep only domains the Ingress UI is allowed to list."""
+    out: list[str] = []
+    for raw in domains or []:
+        name = str(raw).strip().lower()
+        if name in ALLOWED_HA_ENTITY_DOMAINS and name not in out:
+            out.append(name)
+    return out
+
+
+def is_allowed_notify_service(service: str) -> bool:
+    return bool(NOTIFY_SERVICE_RE.fullmatch(str(service or "").strip()))
+
+
 def filter_entities(
     states: list[dict[str, Any]],
     domains: list[str] | None = None,
@@ -681,8 +708,8 @@ def maybe_notify(
     if sev not in allowed:
         return
     # notify_service like "notify.mobile_app_phone" → domain=notify service=mobile_app_phone
-    if "." not in service:
-        log.warning("notify_service should be domain.service, got %s", service)
+    if not is_allowed_notify_service(service):
+        log.warning("notify_service must be notify.<service>, got %s", service)
         return
     domain, svc = service.split(".", 1)
     try:

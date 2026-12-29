@@ -225,10 +225,21 @@ function modeHint(mode) {
   return "Cycle colour steps. Per-step lights optional. Window 0 = loop until cleared / higher wins.";
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function fillDatalist(id, entities) {
   const dl = document.getElementById(id);
   if (!dl) return;
-  dl.innerHTML = entities.map((e) => `<option value="${e.entity_id}">${e.name || e.entity_id}</option>`).join("");
+  dl.innerHTML = entities
+    .map((e) => `<option value="${escapeHtml(e.entity_id)}">${escapeHtml(e.name || e.entity_id)}</option>`)
+    .join("");
 }
 
 function renderPillBox(containerId, selected, candidates, onChange) {
@@ -240,7 +251,7 @@ function renderPillBox(containerId, selected, candidates, onChange) {
   selected.forEach((eid) => {
     const pill = document.createElement("span");
     pill.className = "pill";
-    pill.innerHTML = `<span>${eid}</span><button type="button" aria-label="Remove">×</button>`;
+    pill.innerHTML = `<span>${escapeHtml(eid)}</span><button type="button" aria-label="Remove">×</button>`;
     pill.querySelector("button").addEventListener("click", () => {
       onChange(selected.filter((x) => x !== eid));
     });
@@ -276,7 +287,7 @@ function renderPillBox(containerId, selected, candidates, onChange) {
   if (candidates?.length) {
     const sel = document.createElement("select");
     sel.innerHTML = `<option value="">Pick from HA…</option>` +
-      candidates.map((c) => `<option value="${c.entity_id}">${c.name || c.entity_id}</option>`).join("");
+      candidates.map((c) => `<option value="${escapeHtml(c.entity_id)}">${escapeHtml(c.name || c.entity_id)}</option>`).join("");
     sel.addEventListener("change", () => {
       const v = sel.value;
       if (!v || selected.includes(v)) return;
@@ -330,14 +341,14 @@ function renderMiniTargets(container, selected, onChange) {
   selected.forEach((eid) => {
     const pill = document.createElement("span");
     pill.className = "pill tiny";
-    pill.innerHTML = `<span>${eid.split(".").pop()}</span><button type="button">×</button>`;
+    pill.innerHTML = `<span>${escapeHtml(eid.split(".").pop())}</span><button type="button">×</button>`;
     pill.title = eid;
     pill.querySelector("button").addEventListener("click", () => onChange(selected.filter((x) => x !== eid)));
     wrap.appendChild(pill);
   });
   const add = document.createElement("select");
   add.innerHTML = `<option value="">+ light</option>` +
-    state.lights.map((e) => `<option value="${e}">${e}</option>`).join("");
+    state.lights.map((e) => `<option value="${escapeHtml(e)}">${escapeHtml(e)}</option>`).join("");
   add.addEventListener("change", () => {
     if (!add.value || selected.includes(add.value)) return;
     onChange([...selected, add.value]);
@@ -360,10 +371,10 @@ function renderPattern(tierKey) {
     row.className = "step";
     row.innerHTML = `
       <div class="step-main">
-        <input type="color" value="${hex}" aria-label="Step ${idx + 1} color" />
-        <input type="text" class="rgb" value="${step.r},${step.g},${step.b}" spellcheck="false" />
+        <input type="color" value="${escapeHtml(hex)}" aria-label="Step ${idx + 1} color" />
+        <input type="text" class="rgb" value="${escapeHtml(`${step.r},${step.g},${step.b}`)}" spellcheck="false" />
         <label class="mini">Hold (s)
-          <input class="dur" type="number" min="0" max="60" step="0.05" value="${step.duration_s}" />
+          <input class="dur" type="number" min="0" max="60" step="0.05" value="${escapeHtml(step.duration_s)}" />
         </label>
         <label class="mini">Transition
           <select class="step-transition">
@@ -372,7 +383,7 @@ function renderPattern(tierKey) {
           </select>
         </label>
         <label class="mini fade-wrap">Fade (s)
-          <input class="fade" type="number" min="0.05" max="60" step="0.05" value="${step.fade_s ?? 0.5}" />
+          <input class="fade" type="number" min="0.05" max="60" step="0.05" value="${escapeHtml(step.fade_s ?? 0.5)}" />
         </label>
       </div>
       <div class="step-targets" data-step-targets></div>
@@ -509,7 +520,7 @@ function buildSeverityPanels() {
       </div>
       <div class="pattern-wrap">
         <label class="inline window-field">Window (s)
-          <input type="number" data-window="${tier.key}" min="0" max="3600" step="0.1" value="${windowVal}" />
+          <input type="number" data-window="${tier.key}" min="0" max="3600" step="0.1" value="${escapeHtml(windowVal)}" />
         </label>
         <p class="hint tight">0 = loop while this severity stays max.</p>
         <h3 class="pattern-title">Colour steps</h3>
@@ -521,10 +532,10 @@ function buildSeverityPanels() {
           <select class="audio-mode" data-audio-mode="${tier.key}">${audioOptions}</select>
         </label>
         <label class="inline" data-audio-show="media">Media content id / URL
-          <input type="text" data-audio-media value="${state.options[`audio_media_${tier.key}`] || ""}" />
+          <input type="text" data-audio-media value="${escapeHtml(state.options[`audio_media_${tier.key}`] || "")}" />
         </label>
         <label class="inline" data-audio-show="tts">TTS message
-          <input type="text" data-audio-tts value="${state.options[`audio_tts_${tier.key}`] || ""}" placeholder="Message (prefix)" />
+          <input type="text" data-audio-tts value="${escapeHtml(state.options[`audio_tts_${tier.key}`] || "")}" placeholder="Message (prefix)" />
         </label>
         <label class="check" data-audio-show="tts">
           <input type="checkbox" data-audio-tts-body ${readBodyOn ? "checked" : ""} />
@@ -532,7 +543,7 @@ function buildSeverityPanels() {
         </label>
         <p class="hint tight" data-audio-show="tts">Speaks: Message - Host - Problem; related alerts summarize as Host … along with N others (host drops trailing 6 hex MAC chars only).</p>
         <label class="inline" data-audio-show="repeat_media">Repeat every (s)
-          <input type="number" data-audio-repeat min="0" step="1" value="${state.options[`audio_repeat_${tier.key}`] || 0}" />
+          <input type="number" data-audio-repeat min="0" step="1" value="${escapeHtml(state.options[`audio_repeat_${tier.key}`] || 0)}" />
         </label>
       </div>
     `;
