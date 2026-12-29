@@ -66,13 +66,14 @@ Legacy modes `flash` / `fade` / `strobe` from older versions are accepted and ma
 
 ## Install from GitHub (updates)
 
-Home Assistant only discovers an add-on when `config.yaml` is in a top-level folder of the git repository. This repo uses `severity-beacon/`.
+Home Assistant only discovers an add-on when `config.yaml` is in a top-level folder of the git repository. This repo uses `severity-beacon/`. Full first-run steps are in [INSTALL.md](../INSTALL.md).
 
 1. **Settings → Add-ons → Add-on store → ⋮ → Repositories**
-2. Add this repository’s GitHub URL.
+2. Add `https://github.com/josht136/severity-beacon`.
 3. Install **Severity Beacon Lights**. The first build can take several minutes.
-4. On the add-on page, turn on **Auto update**, then start it.
-5. Open **Open Web UI** for Base/Recovery, modes, colours, and the mute buttons.
+4. Set the Zabbix URL, API token, and light entity, then start the add-on.
+5. On the add-on page, turn on **Start on boot** and **Auto update**.
+6. Open **Open Web UI** for Base/Recovery, modes, colours, and the mute buttons.
 
 Supervisor checks the GitHub `config.yaml` version. With **Auto update** on, a higher version is installed for you. Check for updates from the add-on store menu if you want it immediately.
 
@@ -86,7 +87,7 @@ Do not also run the local-folder copy (`local_severity_beacon`). Two copies will
 
 ### Non-add-on “simple path”
 
-Repo root still has `severity_beacon_ha.py` + `severity_beacon_ha.env.example` and related packages. Those are independent of this add-on.
+Repo root still has `severity_beacon_ha.py` + `severity_beacon_ha.env.example` and related packages. Those are independent of this add-on. See [README-zabbix-led.md](../README-zabbix-led.md).
 
 ---
 
