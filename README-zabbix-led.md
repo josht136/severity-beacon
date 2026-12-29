@@ -4,9 +4,11 @@ Office Strip LED (`light.koti_office_strip_led`) shows Zabbix health as **green 
 
 Inspired by [Severity_Beacon](https://github.com/sgevents-sam/Severity_Beacon) (WERMA serial beacon): poll Zabbix `problem.get`, take the **highest** open severity, drive a light. Here the light is HA instead of WERMA.
 
+The recommended install is the Supervisor add-on. See [README.md](README.md) and [INSTALL.md](INSTALL.md). This page covers the standalone Python poller and the older HA-native paths.
+
 ---
 
-## Simple / current (recommended)
+## Simple Python poller
 
 **Local poller** in this repo: `severity_beacon_ha.py`  
 Polls `https://zabbix.example.com` every 45s and updates the LED via the existing HA webhook (no HA long-lived token required).
@@ -49,7 +51,7 @@ Optional: keep it running in the background, e.g. `tmux` / `screen`, or a user c
 
 ### Color mapping
 
-**Add-on (recommended):** full per-severity scale + animations — all colors/timings in add-on Settings. See `severity-beacon/DOCS.md`.
+**Add-on:** full per-severity scale + animations — all colors/timings in add-on Settings. See [severity-beacon/DOCS.md](severity-beacon/DOCS.md) and [INSTALL.md](INSTALL.md).
 
 **Simple poller `HA_MODE=api`:** same scale (env timings optional). **`HA_MODE=webhook`:** approximates to green / orange / red only.
 

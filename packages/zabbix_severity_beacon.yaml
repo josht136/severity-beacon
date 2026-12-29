@@ -1,7 +1,6 @@
 # OPTIONAL — HA-native REST poll (no add-on).
-# Simple / current recommended path is the local script:
-#   severity_beacon_ha.py + severity_beacon_ha.env
-# Use this package only if you want HA itself to poll Zabbix instead of the script.
+# Recommended path is the Supervisor add-on (see INSTALL.md).
+# Use this package only if you want HA itself to poll Zabbix.
 #
 # Install:
 #   1. Paste API key into /config/secrets.yaml (see secrets.yaml.example)

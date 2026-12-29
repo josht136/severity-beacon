@@ -2,6 +2,8 @@
 
 Polls Zabbix `problem.get` using [Severity_Beacon](https://github.com/sgevents-sam/Severity_Beacon) semantics and sets a Home Assistant RGB light (not a WERMA serial beacon).
 
+Install and first-run setup: [INSTALL.md](../INSTALL.md). Repository overview: [README.md](../README.md).
+
 **Graphical settings:** after install, open **Add-ons → Severity Beacon Lights → Open Web UI** for **Base & Recovery**, per-severity **Steady** or **Pattern** modes, colour pickers, and pattern steps (snap/fade + window). YAML Configuration still works for connection fields and RGB strings.
 
 ## Behavior (defaults)
