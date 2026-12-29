@@ -97,7 +97,7 @@ Repo root still has `severity_beacon_ha.py` + `severity_beacon_ha.env.example` a
 
 | Key | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `zabbix_url` | yes | `https://zabbix.example.com` | Zabbix base URL |
+| `zabbix_url` | yes | `https://zabbix.example.com` | Zabbix base URL (`http` or `https` only) |
 | `zabbix_api_token` | yes | _(empty)_ | Zabbix API token |
 | `light_entity_id` | yes | `light.koti_office_strip_led` | Target light |
 | `poll_interval_seconds` | no | `45` | Poll period (5–3600) |
@@ -157,3 +157,6 @@ Every one of those presses speaks a short line through the configured media play
 - Ingress blank / 404 → rebuild after upgrading to 0.6.0+; confirm **Open Web UI** on the add-on page
 - `zabbix_api_token is empty` → set it in Configuration or Ingress (blank keeps existing)
 - Light does not change → confirm entity supports `rgb_color`, and `homeassistant_api: true`
+- Ingress 403 → the Web UI must be opened through Home Assistant Ingress; direct calls from other hosts are rejected
+- `notify_service must be a notify.* service` → use a `notify.` service name
+- `zabbix_url must be an http or https URL with a host` → fix the Zabbix URL

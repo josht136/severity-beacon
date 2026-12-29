@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.3
+
+- Ingress accepts requests only from the Home Assistant Supervisor (`172.30.32.2`) and loopback.
+- `notify_service` is limited to `notify.*`. Other Home Assistant services are rejected.
+- `/api/ha/entities` lists only light, button, input_button, event, binary_sensor, media_player, and tts domains.
+- `zabbix_url` must be an `http` or `https` URL with a host.
+- Ingress POST bodies are capped at 256 KiB. The settings UI escapes entity names and saved option strings.
+
 ## 0.8.2
 
 - Desk-button helpers (full suppress, audio only, lights only) are checked every second on their own loop. A press speaks and applies within about that second, instead of waiting for the Zabbix poll.
